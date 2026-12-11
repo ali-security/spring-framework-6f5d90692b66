@@ -345,6 +345,33 @@ public class ServletAnnotationControllerHandlerMethodTests extends AbstractServl
 		assertEquals("", response.getContentAsString());
 	}
 
+	@Test
+	public void defaultViewNameWithRedirectPrefixIsRejected() throws Exception {
+		initServlet(wac -> wac.registerBeanDefinition("viewResolver",
+				new RootBeanDefinition(InternalResourceViewResolver.class)), DefaultViewNameController.class);
+
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/redirect:https://evil.example");
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		getServlet().service(request, response);
+
+		assertEquals(400, response.getStatus());
+		assertNull(response.getRedirectedUrl());
+		assertNull(response.getHeader("Location"));
+	}
+
+	@Test
+	public void defaultViewNameWithForwardPrefixIsRejected() throws Exception {
+		initServlet(wac -> wac.registerBeanDefinition("viewResolver",
+				new RootBeanDefinition(InternalResourceViewResolver.class)), DefaultViewNameController.class);
+
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/forward:/WEB-INF/secret.jsp");
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		getServlet().service(request, response);
+
+		assertEquals(400, response.getStatus());
+		assertNull(response.getForwardedUrl());
+	}
+
 	@SuppressWarnings("rawtypes")
 	@Test
 	public void sessionAttributeExposure() throws Exception {
@@ -2159,6 +2186,14 @@ public class ServletAnnotationControllerHandlerMethodTests extends AbstractServl
 
 		@RequestMapping("/nonEmptyParameterListHandler")
 		public void nonEmptyParameterListHandler(HttpServletResponse response) {
+		}
+	}
+
+	@Controller
+	static class DefaultViewNameController {
+
+		@RequestMapping("/**")
+		public void handle() {
 		}
 	}
 
