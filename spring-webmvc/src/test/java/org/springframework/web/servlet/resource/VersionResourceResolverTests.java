@@ -15,7 +15,11 @@
  */
 package org.springframework.web.servlet.resource;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -24,11 +28,15 @@ import java.util.Map;
 import org.hamcrest.Matcher;
 import org.hamcrest.Matchers;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.mock.web.test.MockHttpServletRequest;
+import org.springframework.util.DigestUtils;
 
 import static org.hamcrest.Matchers.*;
 import static org.junit.Assert.*;
@@ -41,6 +49,9 @@ import static org.mockito.BDDMockito.*;
  * @author Sam Brannen
  */
 public class VersionResourceResolverTests {
+
+	@Rule
+	public final TemporaryFolder temporaryFolder = new TemporaryFolder();
 
 	private List<Resource> locations;
 
@@ -153,6 +164,78 @@ public class VersionResourceResolverTests {
 		verify(this.versionStrategy, times(1)).getResourceVersion(expected);
 		assertThat(actual, instanceOf(HttpResource.class));
 		assertEquals("\"" + version + "\"", ((HttpResource)actual).getResponseHeaders().getETag());
+	}
+
+	@Test  // CVE-2026-41843
+	public void resolveResourceIgnoresInvalidDeVersionedPath() throws Exception {
+		String[] invalidPaths = {
+				"../bar.css",
+				"/../bar.css",
+				"..\\bar.css",
+				"..%2Fbar.css",
+				"..%5Cbar.css",
+				"%2E%2E/bar.css",
+				"%252E%252E/bar.css",
+				"/WEB-INF/web.xml",
+				"/web-inf/web.xml",
+				"/Web-Inf/web.xml",
+				"/META-INF/MANIFEST.MF",
+				"/meta-inf/manifest.mf",
+				"/Meta-Inf/manifest.mf",
+				"url:/foo.css",
+				"file:/foo.css",
+				""
+		};
+		for (String invalidPath : invalidPaths) {
+			testResolveResourceIgnoresInvalidDeVersionedPath(invalidPath);
+		}
+	}
+
+	private void testResolveResourceIgnoresInvalidDeVersionedPath(String invalidPath) {
+		ResourceResolverChain chain = mock(ResourceResolverChain.class);
+		VersionStrategy versionStrategy = mock(VersionStrategy.class);
+		String versionFile = "bar-version.css";
+		String version = "version";
+		Resource expected = new ClassPathResource("test/bar.css", getClass());
+		given(chain.resolveResource(null, versionFile, this.locations)).willReturn(null);
+		given(chain.resolveResource(null, invalidPath, this.locations)).willReturn(expected);
+		given(versionStrategy.extractVersion(versionFile)).willReturn(version);
+		given(versionStrategy.removeVersion(versionFile, version)).willReturn(invalidPath);
+		given(versionStrategy.getResourceVersion(expected)).willReturn(version);
+
+		this.resolver.setStrategyMap(Collections.singletonMap("/**", versionStrategy));
+		Resource actual = this.resolver.resolveResourceInternal(null, versionFile, this.locations, chain);
+
+		assertNull("Resource resolved for de-versioned path [" + invalidPath + "]", actual);
+		verify(chain, never()).resolveResource(null, invalidPath, this.locations);
+	}
+
+	@Test  // CVE-2026-41843
+	public void resolveResourceWithFileSystemPathTraversal() throws Exception {
+		byte[] secret = "secret".getBytes(StandardCharsets.UTF_8);
+		Files.write(this.temporaryFolder.getRoot().toPath().resolve("secret"), secret);
+		Files.write(this.temporaryFolder.getRoot().toPath().resolve("secret.txt"), secret);
+		Path locationFolder = this.temporaryFolder.newFolder("public").toPath();
+		byte[] content = "public".getBytes(StandardCharsets.UTF_8);
+		Files.write(locationFolder.resolve("bar.css"), content);
+
+		List<Resource> locations = Collections.singletonList(new FileSystemResource(locationFolder.toString() + "/"));
+		this.resolver.addContentVersionStrategy("/**");
+		ResourceResolverChain chain = new DefaultResourceResolverChain(
+				Arrays.asList(this.resolver, new PathResourceResolver()));
+
+		// A legitimate versioned resource under the location is still served
+		String contentVersion = DigestUtils.md5DigestAsHex(content);
+		Resource actual = chain.resolveResource(null, "bar-" + contentVersion + ".css", locations);
+		assertNotNull(actual);
+		assertEquals("bar.css", actual.getFilename());
+
+		// Removing the version turns ".-{version}./" into "../", escaping the location
+		String secretVersion = DigestUtils.md5DigestAsHex(secret);
+		assertNull(chain.resolveResource(null, ".-" + secretVersion + "./secret", locations));
+
+		// Removing every occurrence of the version (vs the last one only) escapes the location
+		assertNull(chain.resolveResource(null, ".-" + secretVersion + "./secret-" + secretVersion + ".txt", locations));
 	}
 
 	@Test
