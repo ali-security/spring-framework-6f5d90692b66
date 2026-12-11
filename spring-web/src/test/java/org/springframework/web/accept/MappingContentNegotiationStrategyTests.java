@@ -77,6 +77,17 @@ public class MappingContentNegotiationStrategyTests {
 		assertEquals("application/xml", mediaTypes.get(0).toString());
 	}
 
+	@Test
+	public void resolveMediaTypesViaFactoryDoesNotAddMapping() throws Exception {
+		Map<String, MediaType> mapping = Collections.singletonMap("json", MediaType.APPLICATION_JSON);
+		TestMappingContentNegotiationStrategy strategy = new TestMappingContentNegotiationStrategy("xml", mapping);
+
+		assertEquals(Collections.singletonList(MediaType.APPLICATION_XML), strategy.resolveMediaTypes(null));
+		assertEquals(Collections.singleton("json"), strategy.getMediaTypes().keySet());
+		assertEquals(Collections.singletonList("json"), strategy.getAllFileExtensions());
+		assertTrue(strategy.resolveFileExtensions(MediaType.APPLICATION_XML).isEmpty());
+	}
+
 
 	private static class TestMappingContentNegotiationStrategy extends AbstractMappingContentNegotiationStrategy {
 

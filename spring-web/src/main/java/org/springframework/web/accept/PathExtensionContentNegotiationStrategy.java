@@ -16,6 +16,7 @@
 
 package org.springframework.web.accept;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -27,6 +28,7 @@ import org.springframework.http.MediaTypeFactory;
 import org.springframework.lang.Nullable;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.util.UriUtils;
 import org.springframework.web.util.UrlPathHelper;
@@ -95,6 +97,25 @@ public class PathExtensionContentNegotiationStrategy extends AbstractMappingCont
 		String path = this.urlPathHelper.getLookupPathForRequest(request);
 		String extension = UriUtils.extractFileExtension(path);
 		return (StringUtils.hasText(extension) ? extension.toLowerCase(Locale.ENGLISH) : null);
+	}
+
+	/**
+	 * Extends the base class to register a media type resolved for a file
+	 * extension through {@link #handleNoMatch}, so that the extension remains
+	 * available for reverse lookups via {@link #resolveFileExtensions}.
+	 * Only plain extensions known to {@link MediaTypeFactory} are registered,
+	 * which keeps the registered mappings bounded.
+	 */
+	@Override
+	public List<MediaType> resolveMediaTypeKey(NativeWebRequest webRequest, @Nullable String key)
+			throws HttpMediaTypeNotAcceptableException {
+
+		List<MediaType> mediaTypes = super.resolveMediaTypeKey(webRequest, key);
+		if (key != null && key.indexOf('.') == -1 && !MEDIA_TYPE_ALL_LIST.equals(mediaTypes) &&
+				lookupMediaType(key) == null && MediaTypeFactory.getMediaType("file." + key).isPresent()) {
+			addMapping(key.toLowerCase(Locale.ENGLISH), mediaTypes.get(0));
+		}
+		return mediaTypes;
 	}
 
 	/**

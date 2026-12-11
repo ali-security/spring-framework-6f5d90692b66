@@ -172,6 +172,24 @@ public class ContentNegotiationManagerFactoryBeanTests {
 	}
 
 	@Test
+	public void favorParameterDoesNotAddResolvedMediaTypes() throws Exception {
+		this.factoryBean.setFavorParameter(true);
+		this.factoryBean.setUseRegisteredExtensionsOnly(false);
+		this.factoryBean.addMediaTypes(Collections.singletonMap("json", MediaType.APPLICATION_JSON));
+		this.factoryBean.afterPropertiesSet();
+		ContentNegotiationManager manager = this.factoryBean.getObject();
+
+		this.servletRequest.setRequestURI("/flower");
+		for (int i = 0; i < 10; i++) {
+			this.servletRequest.setParameter("format", "flower" + i + ".gif");
+			assertEquals(Collections.singletonList(MediaType.IMAGE_GIF), manager.resolveMediaTypes(this.webRequest));
+		}
+
+		assertEquals(Collections.singletonList("json"), manager.getAllFileExtensions());
+		assertTrue(manager.resolveFileExtensions(MediaType.IMAGE_GIF).isEmpty());
+	}
+
+	@Test
 	public void ignoreAcceptHeader() throws Exception {
 		this.factoryBean.setIgnoreAcceptHeader(true);
 		this.factoryBean.afterPropertiesSet();

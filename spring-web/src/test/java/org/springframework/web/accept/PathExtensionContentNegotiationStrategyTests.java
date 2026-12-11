@@ -25,6 +25,7 @@ import org.junit.Test;
 
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.test.MockHttpServletRequest;
+import org.springframework.mock.web.test.MockServletContext;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.ServletWebRequest;
@@ -77,6 +78,41 @@ public class PathExtensionContentNegotiationStrategyTests {
 		List<MediaType> mediaTypes = strategy.resolveMediaTypes(this.webRequest);
 
 		assertEquals(Arrays.asList(new MediaType("application", "vnd.ms-excel")), mediaTypes);
+	}
+
+	@Test
+	public void resolveMediaTypesFromMediaTypeFactoryAddsMapping() throws Exception {
+
+		this.servletRequest.setRequestURI("test.xls");
+
+		PathExtensionContentNegotiationStrategy strategy = new PathExtensionContentNegotiationStrategy();
+		strategy.resolveMediaTypes(this.webRequest);
+
+		assertEquals(Collections.singletonList("xls"),
+				strategy.resolveFileExtensions(new MediaType("application", "vnd.ms-excel")));
+	}
+
+	@Test
+	public void resolveMediaTypesDoesNotAddUnknownExtensions() throws Exception {
+
+		MockServletContext servletContext = new MockServletContext() {
+			@Override
+			public String getMimeType(String filePath) {
+				return MediaType.TEXT_PLAIN_VALUE;
+			}
+		};
+		PathExtensionContentNegotiationStrategy strategy =
+				new ServletPathExtensionContentNegotiationStrategy(servletContext);
+
+		for (int i = 0; i < 10; i++) {
+			this.servletRequest.setRequestURI("test.foo" + i);
+			assertEquals(Collections.singletonList(MediaType.TEXT_PLAIN), strategy.resolveMediaTypes(this.webRequest));
+		}
+		assertEquals(Collections.singletonList(MediaType.TEXT_PLAIN),
+				strategy.resolveMediaTypeKey(this.webRequest, "test.xls"));
+
+		assertTrue(strategy.getMediaTypes().isEmpty());
+		assertTrue(strategy.getAllFileExtensions().isEmpty());
 	}
 
 	// SPR-8678
